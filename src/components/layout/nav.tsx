@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { UserButton } from "@clerk/nextjs";
 import {
   BookOpen,
   Home,
@@ -12,6 +11,7 @@ import {
   Settings,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { UserMenu } from "./user-menu";
 
 const navItems = [
   { href: "/dashboard", label: "Dashboard", icon: Home },
@@ -94,11 +94,7 @@ export function TopBar() {
         <span className="text-lg font-bold">KoeJLPT</span>
       </div>
       <div className="ml-auto">
-        <UserButton
-          appearance={{
-            elements: { avatarBox: "h-8 w-8" },
-          }}
-        />
+        <UserMenu />
       </div>
     </header>
   );

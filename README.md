@@ -47,7 +47,7 @@ A Next.js application for Japanese Language Proficiency Test (JLPT) preparation 
 ### Settings
 - Select target JLPT level (N5–N1)
 - Configure daily word goal, TTS voice speed, romaji display, and auto-play audio
-- View profile info synced from Clerk
+- View account profile info (name, email)
 
 ### Onboarding
 - First-time user flow to select target JLPT level with descriptions and study-hour estimates
@@ -62,17 +62,17 @@ A Next.js application for Japanese Language Proficiency Test (JLPT) preparation 
 
 ## External APIs & Integrations
 
-### 1. Clerk Authentication
+### 1. Better Auth
 
-**Purpose:** User authentication, session management, and route protection.
+**Purpose:** Self-hosted email/password authentication and session management, stored in the app's own PostgreSQL database.
 
-- **Middleware** (`src/middleware.ts`) protects all `/dashboard`, `/vocab`, `/conversation`, `/pronunciation`, `/history`, `/settings`, `/onboarding`, and `/api/*` routes
-- **Server components** use `auth()` and `currentUser()` to fetch the authenticated user and link them to an internal `UserProfile` record via `clerkId`
-- **API routes** call `requireUserProfile()` to verify authentication before processing
-- **Frontend** uses `<ClerkProvider>`, `<SignIn>`, and `<SignUp>` components for the auth UI
-- User avatar images loaded from `img.clerk.com` (configured in `next.config.ts`)
+- **Server config** (`src/lib/auth.ts`) sets up Better Auth with the Prisma adapter, email/password sign-in, and the `nextCookies` plugin; `getSession()` returns the current session in server components and route handlers
+- **Auth endpoints** are served by the catch-all handler at `src/app/api/auth/[...all]/route.ts`
+- **Middleware** (`src/middleware.ts`) does a quick session-cookie check on `/dashboard`, `/vocab`, `/conversation`, `/pronunciation`, `/history`, `/settings`, `/onboarding`, and the protected `/api/*` routes. Pages and API routes still validate the session against the database
+- **Server components / API routes** call `getOrCreateUserProfile()` / `requireUserProfile()`, which link the Better Auth `User` to an internal `UserProfile` via `authUserId`
+- **Frontend** uses the client in `src/lib/auth-client.ts` (`signIn`, `signUp`, `signOut`, `useSession`) with custom forms (`src/components/auth/auth-form.tsx`) and a user menu (`src/components/layout/user-menu.tsx`)
 
-**Package:** `@clerk/nextjs` v7
+**Package:** `better-auth` v1
 
 ---
 
@@ -163,13 +163,14 @@ GET https://jlpt-vocab-api.vercel.app/api/words?keyword={query}
 **Purpose:** Application database for user data, saved vocabulary, study sessions, pronunciation attempts, and conversation history.
 
 - Prisma client singleton at `src/lib/db.ts` (global instance to survive hot reloads in development)
-- Schema at `prisma/schema.prisma` defines 7 models with full cascade delete from `UserProfile`
+- Schema at `prisma/schema.prisma` defines the 4 Better Auth models plus 7 app models, with cascade delete from `User` → `UserProfile` → app data
 
 **Database models:**
 
 | Model | Purpose |
 |---|---|
-| `UserProfile` | Links Clerk auth to app data (email, name, image) |
+| `User`, `Session`, `Account`, `Verification` | Better Auth tables (users, sessions, credentials, verification tokens) |
+| `UserProfile` | Links the Better Auth `User` to app data (email, name, image) |
 | `UserPreferences` | Per-user settings (JLPT level, daily goal, voice speed, romaji toggle) |
 | `SavedVocabulary` | Words saved by the user with status tracking (SAVED → STUDYING → DIFFICULT → MASTERED) |
 | `StudySession` | Tracks vocabulary, pronunciation, and conversation practice sessions |
@@ -197,7 +198,7 @@ GET https://jlpt-vocab-api.vercel.app/api/words?keyword={query}
 | `/api/elevenlabs/signed-url` | GET | ElevenLabs | Get WebRTC signed URL for voice agent |
 | `/api/translate` | POST | MyMemory | Translate Japanese text to English on-demand |
 
-All routes require Clerk authentication.
+All routes require an authenticated Better Auth session (`/api/auth/*` is the Better Auth handler itself).
 
 ---
 
@@ -235,7 +236,7 @@ All routes require Clerk authentication.
 src/
 ├── app/
 │   ├── page.tsx                          # Landing page
-│   ├── layout.tsx                        # Root layout (ClerkProvider, fonts)
+│   ├── layout.tsx                        # Root layout (fonts, analytics)
 │   ├── (auth)/                           # Sign-in, sign-up pages
 │   ├── (protected)/                      # Authenticated pages
 │   │   ├── layout.tsx                    # Sidebar, mobile nav, topbar
@@ -259,7 +260,9 @@ src/
 │   └── conversation/                     # VoiceAgent component
 ├── lib/
 │   ├── db.ts                             # Prisma client singleton
-│   ├── user.ts                           # Auth helpers (getOrCreateUserProfile)
+│   ├── auth.ts                           # Better Auth server config + getSession()
+│   ├── auth-client.ts                    # Better Auth React client
+│   ├── user.ts                           # Profile helpers (getOrCreateUserProfile)
 │   ├── utils.ts                          # Formatting, JLPT helpers
 │   ├── jlpt-api.ts                       # External JLPT vocab API wrapper
 │   ├── elevenlabs.ts                     # TTS + system prompt generation
@@ -268,7 +271,7 @@ src/
 ├── types/
 │   ├── vocab.ts                          # JlptWord interface
 │   └── conversation.ts                   # ConversationTopic + 15 topic definitions
-└── middleware.ts                          # Clerk route protection
+└── middleware.ts                          # Session-cookie route protection
 ```
 
 ---
@@ -279,13 +282,9 @@ src/
 # Database
 DATABASE_URL=postgresql://user:password@host:5432/dbname?sslmode=require
 
-# Clerk Authentication
-NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_...
-CLERK_SECRET_KEY=sk_test_...
-NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in
-NEXT_PUBLIC_CLERK_SIGN_UP_URL=/sign-up
-NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL=/dashboard
-NEXT_PUBLIC_CLERK_AFTER_SIGN_UP_URL=/onboarding
+# Better Auth
+BETTER_AUTH_SECRET=<random 32+ char string, e.g. openssl rand -base64 32>
+BETTER_AUTH_URL=http://localhost:3000
 
 # ElevenLabs
 ELEVENLABS_API_KEY=sk_...

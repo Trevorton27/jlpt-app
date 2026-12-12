@@ -1,23 +1,23 @@
-import { auth, currentUser } from "@clerk/nextjs/server";
+import { getSession } from "./auth";
 import { db } from "./db";
 
 export async function getOrCreateUserProfile() {
-  const { userId } = await auth();
-  if (!userId) return null;
+  const session = await getSession();
+  if (!session) return null;
+  const { user } = session;
 
   let profile = await db.userProfile.findUnique({
-    where: { clerkId: userId },
+    where: { authUserId: user.id },
     include: { preferences: true },
   });
 
   if (!profile) {
-    const user = await currentUser();
     profile = await db.userProfile.create({
       data: {
-        clerkId: userId,
-        email: user?.emailAddresses[0]?.emailAddress,
-        name: user?.firstName ? `${user.firstName} ${user.lastName ?? ""}`.trim() : null,
-        imageUrl: user?.imageUrl,
+        authUserId: user.id,
+        email: user.email,
+        name: user.name || null,
+        imageUrl: user.image ?? null,
         preferences: {
           create: { jlptLevel: 5 },
         },
@@ -30,11 +30,11 @@ export async function getOrCreateUserProfile() {
 }
 
 export async function getUserProfile() {
-  const { userId } = await auth();
-  if (!userId) return null;
+  const session = await getSession();
+  if (!session) return null;
 
   return db.userProfile.findUnique({
-    where: { clerkId: userId },
+    where: { authUserId: session.user.id },
     include: { preferences: true },
   });
 }

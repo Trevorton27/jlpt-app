@@ -1,12 +1,12 @@
 import Link from "next/link";
-import { auth } from "@clerk/nextjs/server";
+import { getSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { BookOpen, MessageCircle, Mic, TrendingUp } from "lucide-react";
 import { JlptInfoButton } from "@/components/ui/jlpt-info-modal";
 
 export default async function LandingPage() {
-  const { userId } = await auth();
-  if (userId) redirect("/dashboard");
+  const session = await getSession();
+  if (session) redirect("/dashboard");
 
   return (
     <div className="min-h-screen bg-background">
